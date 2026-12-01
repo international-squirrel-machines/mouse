@@ -30,6 +30,7 @@
 
 static int8_t enc_delta;
 static uint8_t enc_prev;
+static uint8_t reported_buttons;
 
 static void gpio_init_inputs(void) {
   const uint pins[] = {
@@ -128,10 +129,10 @@ static void hid_task(void) {
   sensor_read_delta(&dx, &dy);
 
   int8_t wheel = enc_delta;
-  enc_delta = 0;
-
-  if (buttons || dx || dy || wheel) {
-    tud_hid_mouse_report(0, buttons, dx, dy, wheel, 0);
+  if ((buttons != reported_buttons || dx || dy || wheel) &&
+      tud_hid_mouse_report(0, buttons, dx, dy, wheel, 0)) {
+    reported_buttons = buttons;
+    enc_delta = 0;
   }
 }
 
