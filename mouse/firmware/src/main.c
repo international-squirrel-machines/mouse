@@ -31,6 +31,7 @@
 static int8_t enc_delta;
 static uint8_t enc_prev;
 static uint8_t reported_buttons;
+static bool report_valid;
 
 static void gpio_init_inputs(void) {
   const uint pins[] = {
@@ -55,10 +56,28 @@ static void gpio_init_inputs(void) {
   gpio_set_function(PIN_SENS_MISO, GPIO_FUNC_SPI);
 }
 
-static void encoder_poll(void) {
+static uint8_t encoder_state(void) {
   uint8_t a = (uint8_t)gpio_get(PIN_ENC_A);
   uint8_t b = (uint8_t)gpio_get(PIN_ENC_B);
-  uint8_t cur = (uint8_t)((a << 1) | b);
+  return (uint8_t)((a << 1) | b);
+}
+
+static void reset_report_state(void) {
+  report_valid = false;
+  enc_delta = 0;
+  enc_prev = encoder_state();
+}
+
+void tud_mount_cb(void) {
+  reset_report_state();
+}
+
+void tud_resume_cb(void) {
+  reset_report_state();
+}
+
+static void encoder_poll(void) {
+  uint8_t cur = encoder_state();
   /* Gray-code quadrature: 00->01->11->10 */
   static const int8_t table[16] = {
       0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
@@ -129,9 +148,10 @@ static void hid_task(void) {
   sensor_read_delta(&dx, &dy);
 
   int8_t wheel = enc_delta;
-  if ((buttons != reported_buttons || dx || dy || wheel) &&
+  if ((!report_valid || buttons != reported_buttons || dx || dy || wheel) &&
       tud_hid_mouse_report(0, buttons, dx, dy, wheel, 0)) {
     reported_buttons = buttons;
+    report_valid = true;
     enc_delta = 0;
   }
 }

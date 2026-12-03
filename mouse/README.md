@@ -97,7 +97,7 @@ ESD: USBLC6-2SC6 on D+/D−. MCU pins: USB_DM = RP2040 pin 46, USB_DP = pin 47.
 - Buttons active-low to GND; firmware ORs ENC_SW into middle button.
 - Buttons occupy bits 0 (left), 1 (right), and 2 (middle) in the HID report. The encoder switch shares the middle-button bit.
 - Encoder: gray-code quadrature on ENC_A/ENC_B produces signed vertical wheel increments from transitions. No horizontal tilt or detent aggregation is implemented.
-- The USB interrupt IN endpoint advertises a 1 ms polling interval. Firmware sends reports on input activity or a button-state change. Optical CPI is TBD pending sensor bring-up.
+- The USB interrupt IN endpoint advertises a 1 ms polling interval. Firmware sends a fresh button report after USB mount or resume, then sends reports on input activity or a button-state change. Optical CPI is TBD pending sensor bring-up.
 - Sensor: SPI0 @ 1 MHz; MOTION active-low; placeholder delta regs until ISM-OPT bring-up.
 
 ### Power
