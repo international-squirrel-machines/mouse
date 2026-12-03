@@ -14,3 +14,9 @@ then runs each shell `export.sh` and compares generated STL and STEP files.
 Each matrix job uploads its original and standalone outputs and generation logs.
 The STEP files are retained as the source's approximate bounding-box
 placeholders. The STL files contain the rendered shell geometry.
+
+CAD verification uses the official KiCad 8.0.9 container. Its stock symbol
+files use multiline pin records, while the original generator reads compact
+pin tokens. Before each build, CI adjusts only the token spacing in the
+container's stock symbol files. It leaves the generator source and symbol
+values intact.

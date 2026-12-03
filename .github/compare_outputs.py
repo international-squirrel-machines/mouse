@@ -30,11 +30,24 @@ def archive_data(path):
         return contents
 
 
+def stl_data(data):
+    lines = data.splitlines()
+    if len(lines) < 3 or not (lines[0].startswith(b"solid ") and lines[-1].startswith(b"endsolid ")):
+        return data
+    body = b"\n".join(lines[1:-1])
+    facets = re.findall(rb"(?m)^ *facet normal [^\n]+\n(?:[^\n]*\n){5} *endfacet$", body)
+    if facets and b"\n".join(facets) == body:
+        return lines[0], lines[-1], sorted(facets)
+    return data
+
+
 def normalized(path, root):
     if path.suffix == ".zip":
         return archive_data(path)
     data = path.read_bytes()
-    if path.suffix in (".stl", ".step"):
+    if path.suffix == ".stl":
+        return stl_data(data)
+    if path.suffix == ".step":
         return data
     data = data.replace(b"\r\n", b"\n").replace(str(root).encode(), b"<project-root>")
     if path.suffix == ".rpt":
@@ -62,9 +75,12 @@ def paths(project, board, mechanical):
 
 
 def main():
-    command, left, project, board, *mechanical = sys.argv[1:]
+    command, group, left, project, board, *mechanical = sys.argv[1:]
     left = Path(left).resolve()
-    expected = paths(Path(project), board, mechanical)
+    expected = [
+        path for path in paths(Path(project), board, mechanical)
+        if ("shell" in path.parts) == (group == "mechanical")
+    ]
     if command == "remove":
         for relative in expected:
             (left / relative).unlink(missing_ok=True)

@@ -88,15 +88,14 @@ jobs:
             target: ism_mouse
             generator: build_mouse.py
             board: ism-mouse
-            mechanical: mouse_case_bottom mouse_case_top
     env:
       PROJECT: ${{ matrix.project }}
       TARGET: ${{ matrix.target }}
       GENERATOR: ${{ matrix.generator }}
       BOARD: ${{ matrix.board }}
-      MECHANICAL: ${{ matrix.mechanical }}
       PARITY: ${{ github.workspace }}/parity
-      PYTHONHASHSEED: 0
+      # Official KiCad 8.0.9 image with Python and stock libraries.
+      KICAD_IMAGE: docker.io/kicad/kicad@sha256:5716d82aa247abdbe512650eb4e8fce5a4031cbbef0a2c8df83208a69fef87b2
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -125,17 +124,11 @@ jobs:
           repository: international-squirrel-machines/ism-hardware-build-tools
           ref: b306162738b3a72ff9fc6a0c042bec448aa033f3
           path: .deps/scripts
-      - name: Install CAD toolchain
+      - name: Verify pinned KiCad image
         run: |
-          sudo add-apt-repository --no-update -y ppa:kicad/kicad-8.0-releases
-          sudo apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
-          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
-            kicad kicad-symbols kicad-footprints openscad fonts-liberation
-          mkdir -p "$HOME/.config/kicad/8.0"
-          cp /usr/share/kicad/template/{sym-lib-table,fp-lib-table} "$HOME/.config/kicad/8.0/"
-          kicad-cli version | grep -E '^8\.'
-          /usr/bin/python3 -c 'import pcbnew'
-          openscad --version
+          docker pull "$KICAD_IMAGE"
+          docker run --rm --entrypoint kicad-cli "$KICAD_IMAGE" version | grep -E '^8\.0\.9'
+          docker run --rm --entrypoint /usr/bin/python3 "$KICAD_IMAGE" -c 'import pcbnew'
       - name: Verify revisions and stage source and standalone inputs
         run: |
           git rev-parse HEAD
@@ -151,20 +144,26 @@ jobs:
           cp -a .deps/scripts/scripts/ism_hw "$PARITY/candidate/scripts/"
           diff -qr "$PARITY/source/common" "$PARITY/candidate/common"
           diff -qr "$PARITY/source/scripts/ism_hw" "$PARITY/candidate/scripts/ism_hw"
-      - name: Regenerate KiCad, fabrication and shell outputs
+      - name: Regenerate KiCad and fabrication outputs
         run: |
           status=0
           for side in source candidate; do
             stage="$PARITY/$side"
-            python3 .github/compare_outputs.py remove "$stage" "$PROJECT" "$BOARD" $MECHANICAL
-            (
-              cd "$stage"
-              /usr/bin/python3 -B "scripts/$GENERATOR"
-            ) > "$stage/cad.log" 2>&1 || status=1
-            (cd "$stage" && bash "$PROJECT/shell/export.sh") > "$stage/shell.log" 2>&1 || status=1
-            cat "$stage/cad.log" "$stage/shell.log"
+            python3 .github/compare_outputs.py remove cad "$stage" "$PROJECT" "$BOARD"
+            docker run --rm --network none --user 0:0 \
+              -e HOME=/tmp -e PYTHONHASHSEED=0 \
+              --mount "type=bind,source=$stage,target=/device" --workdir /device \
+              --mount "type=bind,source=$PWD/.github/prepare_kicad_symbols.py,target=/tmp/prepare_kicad_symbols.py,readonly" \
+              --entrypoint /bin/bash "$KICAD_IMAGE" -euc '
+                trap "chown -R $2 /device" EXIT
+                /usr/bin/python3 -B /tmp/prepare_kicad_symbols.py
+                mkdir -p "$HOME/.config/kicad/8.0"
+                cp /usr/share/kicad/template/{sym-lib-table,fp-lib-table} "$HOME/.config/kicad/8.0/"
+                /usr/bin/python3 -B "scripts/$1"
+              ' parity "$GENERATOR" "$(id -u):$(id -g)" > "$stage/cad.log" 2>&1 || status=1
+            cat "$stage/cad.log"
           done
-          python3 .github/compare_outputs.py compare "$PARITY/source" "$PROJECT" "$BOARD" $MECHANICAL
+          python3 .github/compare_outputs.py compare cad "$PARITY/source" "$PROJECT" "$BOARD"
           exit "$status"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: ${{ !cancelled() }}
@@ -174,6 +173,63 @@ jobs:
             ${{ env.PARITY }}/*/*.log
             ${{ env.PARITY }}/*/${{ matrix.project }}/kicad/*
             ${{ env.PARITY }}/*/${{ matrix.project }}/fab/*
+          if-no-files-found: warn
+
+  mechanical:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: mouse
+            target: ism_mouse
+            mechanical: mouse_case_bottom mouse_case_top
+    env:
+      PROJECT: ${{ matrix.project }}
+      MECHANICAL: ${{ matrix.mechanical }}
+      PARITY: ${{ github.workspace }}/parity
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          repository: squirelworks/international-squirrel-machines
+          ref: 98f5c515602d6a5f3428cb543b7c2596f46ca887
+          path: .deps/source
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /mouse/
+      - name: Install OpenSCAD
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends openscad fonts-liberation
+          openscad --version
+      - name: Regenerate and compare mechanical exports
+        run: |
+          git rev-parse HEAD
+          git -C .deps/source rev-parse HEAD
+          status=0
+          for side in source candidate; do
+            stage="$PARITY/$side"
+            project="$PROJECT"
+            if [ "$side" = source ]; then project=".deps/source/$project"; fi
+            mkdir -p "$stage/$PROJECT"
+            cp -a "$project/shell" "$stage/$PROJECT/"
+            python3 .github/compare_outputs.py remove mechanical "$stage" "$PROJECT" unused $MECHANICAL
+            (cd "$stage" && bash "$PROJECT/shell/export.sh") > "$stage/shell.log" 2>&1 || status=1
+            cat "$stage/shell.log"
+          done
+          python3 .github/compare_outputs.py compare mechanical "$PARITY/source" "$PROJECT" unused $MECHANICAL
+          exit "$status"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: ${{ matrix.target }}-mechanical-parity
+          path: |
+            ${{ env.PARITY }}/*/*.log
             ${{ env.PARITY }}/*/${{ matrix.project }}/shell/*.stl
             ${{ env.PARITY }}/*/${{ matrix.project }}/shell/*.step
           if-no-files-found: warn
