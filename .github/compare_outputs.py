@@ -7,6 +7,7 @@ from zipfile import ZipFile
 
 UUID = re.compile(rb"\b[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\b")
 DATE = re.compile(rb"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:?\d{2})?")
+GERBER_SUFFIXES = {".gbl", ".gbs", ".gbp", ".gbo", ".gm1", ".gtl", ".gts", ".gtp", ".gto", ".g2", ".g3", ".gbr"}
 
 
 def archive_data(path):
@@ -21,10 +22,16 @@ def archive_data(path):
                 job = json.loads(data)
                 job.get("Header", {}).pop("CreationDate", None)
                 data = json.dumps(job, sort_keys=True).encode()
-            else:
+            elif Path(name).suffix in GERBER_SUFFIXES:
+                from kicad_gerber_geometry import geometry
+
+                data = geometry(data)
+            elif name.endswith(".drl"):
                 data = b"\n".join(
-                    line for line in data.splitlines()
-                    if b"TF.CreationDate" not in line and not line.startswith(b";Date:")
+                    DATE.sub(b"<generated-date>", line)
+                    if line.startswith((b"; DRILL file ", b"; #@! TF.CreationDate,"))
+                    else line
+                    for line in data.splitlines()
                 )
             contents[name] = data
         return contents
@@ -44,6 +51,10 @@ def stl_data(data):
 def normalized(path, root):
     if path.suffix == ".zip":
         return archive_data(path)
+    if path.suffix == ".kicad_pcb":
+        from kicad_pcb_order import canonical_board
+
+        return canonical_board(path.read_text(encoding="utf-8"))
     data = path.read_bytes()
     if path.suffix == ".stl":
         return stl_data(data)
@@ -52,7 +63,7 @@ def normalized(path, root):
     data = data.replace(b"\r\n", b"\n").replace(str(root).encode(), b"<project-root>")
     if path.suffix == ".rpt":
         data = DATE.sub(b"<generated-date>", data)
-    if path.suffix in (".kicad_sch", ".kicad_pcb", ".kicad_pro"):
+    if path.suffix in (".kicad_sch", ".kicad_pro"):
         ids = {}
         data = UUID.sub(lambda match: ids.setdefault(
             match.group(), f"<id-{len(ids)}>".encode()

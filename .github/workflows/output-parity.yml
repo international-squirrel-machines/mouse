@@ -94,6 +94,7 @@ jobs:
       GENERATOR: ${{ matrix.generator }}
       BOARD: ${{ matrix.board }}
       PARITY: ${{ github.workspace }}/parity
+      PYTHONPATH: ${{ github.workspace }}/.deps/scripts/scripts
       # Official KiCad 8.0.9 image with Python and stock libraries.
       KICAD_IMAGE: docker.io/kicad/kicad@sha256:5716d82aa247abdbe512650eb4e8fce5a4031cbbef0a2c8df83208a69fef87b2
     steps:
@@ -122,7 +123,7 @@ jobs:
         with:
           persist-credentials: false
           repository: international-squirrel-machines/ism-hardware-build-tools
-          ref: b306162738b3a72ff9fc6a0c042bec448aa033f3
+          ref: f15410ad648168ad31aaffbebaf7378b4bb1dd1f
           path: .deps/scripts
       - name: Verify pinned KiCad image
         run: |

@@ -20,3 +20,7 @@ files use multiline pin records, while the original generator reads compact
 pin tokens. Before each build, CI adjusts only the token spacing in the
 container's stock symbol files. It leaves the generator source and symbol
 values intact.
+
+PCB and Gerber checks use the pinned shared comparison tools to compare
+board records and plotted geometry independently of KiCad's generated UUIDs
+and record order.
