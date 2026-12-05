@@ -76,22 +76,26 @@ jobs:
           persist-credentials: false
       - name: Stage pinned shared checkouts
         run: |
+          # Relative symlinks so the KiCad container bind-mount at /workspace still resolves.
           git rev-parse HEAD
           git -C .deps/library rev-parse HEAD | tee artifacts-rev-library.txt
           git -C .deps/build-tools rev-parse HEAD | tee artifacts-rev-build-tools.txt
           test "$(cat artifacts-rev-library.txt)" = "$LIBRARY_REF"
           test "$(cat artifacts-rev-build-tools.txt)" = "$BUILD_TOOLS_REF"
-          ln -sfn "$GITHUB_WORKSPACE/.deps/library" "$GITHUB_WORKSPACE/common"
-          ln -sfn "$GITHUB_WORKSPACE/.deps/library" "$GITHUB_WORKSPACE/.deps/common"
+          ln -sfn .deps/library common
+          ln -sfn library .deps/common
           device_gen="$(mktemp)"
           cp scripts/build_mouse.py "$device_gen"
           rm -rf scripts
-          ln -s "$GITHUB_WORKSPACE/.deps/build-tools" scripts
+          ln -sfn .deps/build-tools scripts
           cp "$device_gen" scripts/build_mouse.py
           rm -f "$device_gen"
           test -d common/kicad
           test -f scripts/ism_hw/__init__.py
           test -f scripts/build_mouse.py
+          readlink common
+          readlink scripts
+          readlink .deps/common
       - name: Verify mouse CPL is board-derived and not a trackball clone format
         run: |
           python3 - <<'PY'
