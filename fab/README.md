@@ -4,7 +4,7 @@
 |------|-----|
 | `ism-mouse-gerbers.zip` | JLCPCB/PCBWay upload (4-layer + Excellon) |
 | `BOM.csv` | SMT BOM with LCSC where a catalog part exists |
-| `ism-mouse-cpl.csv` | Centroid / pick-and-place |
+| `ism-mouse-cpl.csv` | Centroid / pick-and-place (from `kicad/ism-mouse.kicad_pcb`, 60×100 mm) |
 
 ## LCSC / fab readiness
 

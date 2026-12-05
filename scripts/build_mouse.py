@@ -764,6 +764,46 @@ def build_pcb() -> PcbBuilder:
 
 
 
+def _ref_sort_key(ref: str) -> tuple[str, int]:
+    m = re.match(r"([A-Za-z_]+)(\d*)$", ref)
+    if not m:
+        return (ref, 0)
+    return (m.group(1), int(m.group(2) or 0))
+
+
+def write_mouse_cpl(pcb: Path) -> None:
+    """Emit mouse-board CPL from the KiCad PCB (not a shared/trackball copy).
+
+    JLCPCB-oriented columns; Y is manufacturing-positive (KiCad Y flipped);
+    mounting holes (H*) stay off the SMT centroid list.
+    """
+    text = pcb.read_text(encoding="utf-8")
+    chunks = re.split(r"\n\t\(footprint ", text)
+    rows: list[list[object]] = []
+    for chunk in chunks[1:]:
+        footprint = chunk.split('"', 2)[1]
+        m_at = re.search(r"\(at ([-\d.]+) ([-\d.]+)(?: ([-\d.]+))?\)", chunk)
+        m_ref = re.search(r'\(property "Reference" "([^"]+)"', chunk)
+        m_val = re.search(r'\(property "Value" "([^"]+)"', chunk)
+        m_layer = re.search(r'\(layer "([^"]+)"\)', chunk)
+        if not (m_at and m_ref and m_val):
+            continue
+        ref = m_ref.group(1)
+        if ref.startswith("H"):
+            continue
+        x = float(m_at.group(1))
+        y = -float(m_at.group(2))
+        rot = float(m_at.group(3) or 0.0)
+        layer = m_layer.group(1) if m_layer else "F.Cu"
+        side = "Top" if layer.startswith("F.") else "Bottom"
+        rows.append([ref, m_val.group(1), footprint, f"{x:.6f}", f"{y:.6f}", f"{rot:.6f}", side])
+    rows.sort(key=lambda r: _ref_sort_key(str(r[0])))
+    with (FAB / "ism-mouse-cpl.csv").open("w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["Designator", "Val", "Package", "Mid X", "Mid Y", "Rotation", "Layer"])
+        writer.writerows(rows)
+
+
 def export_fab(pcb: Path) -> None:
     FAB.mkdir(parents=True, exist_ok=True)
     tmp = FAB / "gerbers_tmp"
@@ -785,11 +825,7 @@ def export_fab(pcb: Path) -> None:
         for p in sorted(tmp.iterdir()):
             zf.write(p, p.name)
     shutil.rmtree(tmp, ignore_errors=True)
-    subprocess.run(
-        ["kicad-cli", "pcb", "export", "pos", "-o", str(FAB / "ism-mouse-cpl.csv"),
-         "--format", "csv", "--units", "mm", "--side", "both", "--exclude-dnp", str(pcb)],
-        check=False,
-    )
+    write_mouse_cpl(pcb)
     rows = [
         ["Designator", "Value", "Footprint", "Quantity", "Manufacturer", "MPN", "LCSC", "Notes"],
         ["U1", "RP2040", "QFN-56", "1", "Raspberry Pi", "RP2040", "C2040", "MCU"],
@@ -831,7 +867,7 @@ def export_fab(pcb: Path) -> None:
 |------|-----|
 | `ism-mouse-gerbers.zip` | JLCPCB/PCBWay upload (4-layer + Excellon) |
 | `BOM.csv` | SMT BOM with LCSC where a catalog part exists |
-| `ism-mouse-cpl.csv` | Centroid / pick-and-place |
+| `ism-mouse-cpl.csv` | Centroid / pick-and-place (from `kicad/ism-mouse.kicad_pcb`, 60×100 mm) |
 
 ## LCSC / fab readiness
 
