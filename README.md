@@ -9,7 +9,7 @@ Target: **ERC 0 errors**, **DRC 0 errors** (`kicad-cli … --severity-error --ex
 Pin [`ism-kicad-library`](https://github.com/international-squirrel-machines/ism-kicad-library) (`75ca793` or newer) and symlink its checkout root as `common/`. Pin [`ism-hardware-build-tools`](https://github.com/international-squirrel-machines/ism-hardware-build-tools) (`3b97d05` or newer) and symlink its checkout root as `scripts/` (CI overlays the device-owned `build_mouse.py` for this flat layout).
 
 The initial split preserves the device subtree and its generator history from
-[`squirelworks/international-squirrel-machines@98f5c515`](https://github.com/squirelworks/international-squirrel-machines/tree/98f5c515602d6a5f3428cb543b7c2596f46ca887/mouse).
+[`squirelworks/international-squirrel-machines@1e7f6c93`](https://github.com/squirelworks/international-squirrel-machines/tree/1e7f6c93bb9fa88a6060b67d5cb8532861da5914/mouse).
 
 ## Layout
 
