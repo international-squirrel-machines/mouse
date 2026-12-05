@@ -26,9 +26,12 @@ import pcbnew
 
 from ism_hw.pcb_builder import PcbBuilder, mm
 from ism_hw.sch_builder import SchSymbol, Schematic
-from ism_hw.util import REPO_ROOT, write_text
+from ism_hw.util import write_text
 
-OUT = REPO_ROOT / "mouse"
+# Run from the device repo root (`python3 scripts/build_mouse.py`). cwd-based root
+# keeps working when CI symlinks the pinned build-tools checkout as `scripts/`.
+REPO_ROOT = Path.cwd()
+OUT = REPO_ROOT
 KICAD = OUT / "kicad"
 FAB = OUT / "fab"
 ISM_PRETTY = REPO_ROOT / "common" / "kicad" / "ISM.pretty"
@@ -56,7 +59,7 @@ def parse_pins(block: str) -> dict[str, tuple[float, float, str]]:
 def write_lib_tables() -> None:
     sym = """(sym_lib_table
   (version 7)
-  (lib (name "ISM")(type "KiCad")(uri "${KIPRJMOD}/../../common/kicad/ISM.kicad_sym")(options "")(descr "ISM original symbols"))
+  (lib (name "ISM")(type "KiCad")(uri "${KIPRJMOD}/../common/kicad/ISM.kicad_sym")(options "")(descr "ISM original symbols"))
   (lib (name "Device")(type "KiCad")(uri "${KICAD8_SYMBOL_DIR}/Device.kicad_sym")(options "")(descr ""))
   (lib (name "power")(type "KiCad")(uri "${KICAD8_SYMBOL_DIR}/power.kicad_sym")(options "")(descr ""))
   (lib (name "Switch")(type "KiCad")(uri "${KICAD8_SYMBOL_DIR}/Switch.kicad_sym")(options "")(descr ""))
@@ -68,7 +71,7 @@ def write_lib_tables() -> None:
 """
     fp = """(fp_lib_table
   (version 7)
-  (lib (name "ISM")(type "KiCad")(uri "${KIPRJMOD}/../../common/kicad/ISM.pretty")(options "")(descr "ISM original footprints"))
+  (lib (name "ISM")(type "KiCad")(uri "${KIPRJMOD}/../common/kicad/ISM.pretty")(options "")(descr "ISM original footprints"))
   (lib (name "Package_DFN_QFN")(type "KiCad")(uri "${KICAD8_FOOTPRINT_DIR}/Package_DFN_QFN.pretty")(options "")(descr ""))
   (lib (name "Package_SO")(type "KiCad")(uri "${KICAD8_FOOTPRINT_DIR}/Package_SO.pretty")(options "")(descr ""))
   (lib (name "Package_TO_SOT_SMD")(type "KiCad")(uri "${KICAD8_FOOTPRINT_DIR}/Package_TO_SOT_SMD.pretty")(options "")(descr ""))
