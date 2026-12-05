@@ -1,0 +1,182 @@
+name: Mouse CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  LIBRARY_REF: 75ca79338607d014f96ca0aa0fdbeac130050ae1
+  BUILD_TOOLS_REF: 3b97d05f6cf80709f677e56f173c223b32064c65
+  KICAD_IMAGE: kicad/kicad@sha256:5716d82aa247abdbe512650eb4e8fce5a4031cbbef0a2c8df83208a69fef87b2
+
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: raspberrypi/pico-sdk
+          ref: a1438dff1d38bd9c65dbd693f0e5db4b9ae91779
+          path: .deps/pico-sdk
+          submodules: recursive
+          persist-credentials: false
+      - name: Install ARM toolchain
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib ninja-build
+          arm-none-eabi-gcc --version
+      - name: Build firmware
+        env:
+          PICO_SDK_PATH: ${{ github.workspace }}/.deps/pico-sdk
+        run: |
+          git rev-parse HEAD
+          cmake -S firmware -B build -G Ninja -DPICO_BOARD=pico
+          cmake --build build --target ism_mouse
+          test -s build/ism_mouse.uf2
+          sha256sum build/ism_mouse.uf2
+          mkdir -p artifacts
+          cp build/ism_mouse.uf2 artifacts/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: ism-mouse-firmware
+          path: artifacts/*.uf2
+          if-no-files-found: error
+
+  board:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: international-squirrel-machines/ism-kicad-library
+          ref: ${{ env.LIBRARY_REF }}
+          path: .deps/library
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: international-squirrel-machines/ism-hardware-build-tools
+          ref: ${{ env.BUILD_TOOLS_REF }}
+          path: .deps/build-tools
+          persist-credentials: false
+      - name: Stage pinned shared checkouts
+        run: |
+          git rev-parse HEAD
+          git -C .deps/library rev-parse HEAD | tee artifacts-rev-library.txt
+          git -C .deps/build-tools rev-parse HEAD | tee artifacts-rev-build-tools.txt
+          test "$(cat artifacts-rev-library.txt)" = "$LIBRARY_REF"
+          test "$(cat artifacts-rev-build-tools.txt)" = "$BUILD_TOOLS_REF"
+          ln -sfn "$GITHUB_WORKSPACE/.deps/library" "$GITHUB_WORKSPACE/common"
+          ln -sfn "$GITHUB_WORKSPACE/.deps/library" "$GITHUB_WORKSPACE/.deps/common"
+          device_gen="$(mktemp)"
+          cp scripts/build_mouse.py "$device_gen"
+          rm -rf scripts
+          ln -s "$GITHUB_WORKSPACE/.deps/build-tools" scripts
+          cp "$device_gen" scripts/build_mouse.py
+          rm -f "$device_gen"
+          test -d common/kicad
+          test -f scripts/ism_hw/__init__.py
+          test -f scripts/build_mouse.py
+      - name: Verify mouse CPL is board-derived and not a trackball clone format
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          cpl = Path("fab/ism-mouse-cpl.csv").read_text(encoding="utf-8").splitlines()
+          assert cpl, "empty CPL"
+          header = cpl[0].split(",")
+          assert header == ["Designator", "Val", "Package", "Mid X", "Mid Y", "Rotation", "Layer"], header
+          assert any(line.startswith("U5,") for line in cpl[1:]), "missing optical sensor row"
+          assert any(line.startswith("SW_L,") for line in cpl[1:]), "missing left button row"
+          # Legacy shared copy used Ref/PosX/Side quoting; mouse board export must not.
+          assert not cpl[0].startswith("Ref,"), cpl[0]
+          print("mouse CPL header and sensor/button rows ok")
+          PY
+      - name: Regenerate board in pinned KiCad 8.0.9
+        run: |
+          mkdir -p artifacts
+          cp fab/ism-mouse-cpl.csv artifacts/committed-ism-mouse-cpl.csv
+          docker pull "$KICAD_IMAGE"
+          docker run --rm --network none --user 0:0 \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/workspace" \
+            --workdir /workspace --entrypoint /bin/bash "$KICAD_IMAGE" -ec '
+              kicad-cli version | grep -E "^8\.0\.9"
+              mkdir -p "$HOME/.config/kicad/8.0"
+              cp /usr/share/kicad/template/{sym-lib-table,fp-lib-table} "$HOME/.config/kicad/8.0/"
+              /usr/bin/python3 -B .deps/build-tools/prepare_kicad_symbols.py /usr/share/kicad/symbols
+              /usr/bin/python3 -B scripts/build_mouse.py
+            '
+          test -s fab/ism-mouse-cpl.csv
+          test -s fab/ism-mouse-gerbers.zip
+          test -s kicad/erc.rpt
+          test -s kicad/drc.rpt
+          python3 - <<'PY'
+          from pathlib import Path
+          for name in ("erc.rpt", "drc.rpt"):
+              text = Path("kicad") / name
+              errors = sum(1 for line in text.read_text().splitlines() if "; error" in line)
+              print(name, "errors", errors)
+              assert errors == 0, name
+          committed = Path("artifacts/committed-ism-mouse-cpl.csv").read_text(encoding="utf-8")
+          regenerated = Path("fab/ism-mouse-cpl.csv").read_text(encoding="utf-8")
+          assert regenerated.splitlines()[0] == "Designator,Val,Package,Mid X,Mid Y,Rotation,Layer"
+          assert committed == regenerated, "regenerated mouse CPL drifted from committed board export"
+          print("regenerated CPL matches committed mouse board export")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: ism-mouse-board
+          path: |
+            fab/ism-mouse-cpl.csv
+            fab/BOM.csv
+            fab/ism-mouse-gerbers.zip
+            kicad/erc.rpt
+            kicad/drc.rpt
+          if-no-files-found: error
+
+  mechanical:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install OpenSCAD
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends openscad fonts-liberation
+          openscad --version
+      - name: Export shell
+        run: |
+          git rev-parse HEAD
+          bash shell/export.sh
+          for name in mouse_case_bottom mouse_case_top; do
+            for ext in stl step; do
+              test -s "shell/$name.$ext"
+            done
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: ism-mouse-mechanical
+          path: |
+            shell/mouse_case_bottom.stl
+            shell/mouse_case_top.stl
+            shell/mouse_case_bottom.step
+            shell/mouse_case_top.step
+          if-no-files-found: error
