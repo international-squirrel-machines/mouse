@@ -18,6 +18,10 @@ link_shared() {
   # Flattened ism-kicad-library checkout root exposes kicad/ → common/kicad/.
   rm -f "$root/common"
   ln -s "$library" "$root/common"
+  # Flattened ism_hw/util.REPO_ROOT is parents[2] of ism_hw/ → .deps when scripts/
+  # is the build-tools checkout root. Mirror the library there for ISM_SYM loads.
+  rm -f "$root/.deps/common"
+  ln -s "$library" "$root/.deps/common"
   # Flattened ism-hardware-build-tools checkout root is the former scripts/ tree.
   # Symlink it as scripts/, then overlay the device-owned flat generator.
   local device_gen
@@ -32,6 +36,7 @@ link_shared() {
   test "$(cat "$artifacts/library-revision.txt")" = "$LIBRARY_REF"
   test "$(cat "$artifacts/build-tools-revision.txt")" = "$BUILD_TOOLS_REF"
   test -d "$root/common/kicad"
+  test -f "$root/.deps/common/kicad/ISM.kicad_sym"
   test -f "$root/scripts/ism_hw/__init__.py"
   test -f "$root/scripts/build_mouse.py"
 }
